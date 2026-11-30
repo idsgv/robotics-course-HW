@@ -362,9 +362,8 @@ class PlannerNode(Node):
             return
 
         if self.status is None:
+            self.fail('Planner inputs not ready')
             self.check_readiness()
-            if self.status is None and time.monotonic() >= self.deadline:
-                self.fail('Planner inputs not ready')
             return
 
         # Prepare for execution
