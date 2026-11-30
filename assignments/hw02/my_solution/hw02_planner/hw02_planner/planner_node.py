@@ -20,6 +20,7 @@ from geometry_msgs.msg import PoseStamped, Point
 from nav_msgs.msg import OccupancyGrid, Path
 from visualization_msgs.msg import Marker, MarkerArray
 from std_msgs.msg import String, Bool
+from .collisions import is_edge_free
 
 
 #Ido needs to go through this later on again
@@ -362,7 +363,6 @@ class PlannerNode(Node):
             return
 
         if self.status is None:
-            self.fail('Planner inputs not ready')
             self.check_readiness()
             return
 
