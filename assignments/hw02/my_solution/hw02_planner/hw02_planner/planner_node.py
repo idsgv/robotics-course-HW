@@ -9,6 +9,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 from scipy.ndimage import binary_dilation #for occupancy inflation of 0.3 meter radius
 
 from .prm import build_prm
+from .A_star import a_star
 
 
 #Ido needs to go through this later on again
@@ -34,6 +35,9 @@ def inflate(occupied, resolution, radius=0.30):
 class PlannerNode(Node):
     def __init__(self):
         super().__init__('hw02_planner')
+
+        self.declare_parameter('use_sim_time', True)
+
         self.map = None
         self.configSpace = None
         self.start = None
@@ -43,11 +47,13 @@ class PlannerNode(Node):
         self.map_received = False
 
         # PRM
-        self.N = 500
+        self.N = 200
         self.R = 1.0
         self.seed = 0
         self.points = None
         self.graph = None
+        self.path = None
+
 
         qos = QoSProfile(
             depth=1,
@@ -129,7 +135,16 @@ class PlannerNode(Node):
             msg is not None for msg in (self.map, self.start, self.goal, self.robot_pose, self.configSpace)):
             self.ready = True
             self.get_logger().info('PASS: planner ready')
-            self.generate_prm()
+
+            attempts = 0
+            while self.path is None and attempts < 3:
+                self.generate_prm()
+                attempts += 1
+                if self.path is None and attempts < 3:
+                    self.N *= 2
+            
+            if self.path is None:
+                self.get_logger().error('Failed to generate a valid path after 3 attempts')
 
 
     def generate_prm(self):
@@ -146,6 +161,15 @@ class PlannerNode(Node):
             return
 
         self.get_logger().info('PASS: PRM generated')
+
+        path = a_star(self.points, self.graph, 0, 1)
+    
+        if path is None:
+            self.get_logger().error('No path found from start to goal at current attempt')
+            return
+        
+        self.path = [self.points[i] for i in path]
+        self.get_logger().info(f'Path reconstructed successfully: {self.path}')
 
 
 

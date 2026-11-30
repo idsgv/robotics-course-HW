@@ -16,7 +16,7 @@ def sample_points(N, cspace, mapInfo, seed=0):
 
     points = []
 
-    for i in range(N):
+    for i in range(N): #N attempts, not guaranteed to get N points
         x = xmin + rng.random() * width
         y = ymin + rng.random() * height
         if isFree(x, y, cspace, mapInfo):
