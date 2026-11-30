@@ -1,8 +1,6 @@
 
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import PoseStamped
-from nav_msgs.msg import OccupancyGrid
 
 import numpy as np
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
@@ -11,11 +9,17 @@ from scipy.ndimage import binary_dilation #for occupancy inflation of 0.3 meter 
 from .prm import build_prm
 from .A_star import a_star
 
+import math
+import time
+
+from hw02_sim.robot_client import RobotClient
+from rclpy.signals import SignalHandlerOptions
+
 #for publishing as required
 from geometry_msgs.msg import PoseStamped, Point
 from nav_msgs.msg import OccupancyGrid, Path
 from visualization_msgs.msg import Marker, MarkerArray
-from std_msgs.msg import String
+from std_msgs.msg import String, Bool
 
 
 #Ido needs to go through this later on again
@@ -41,8 +45,7 @@ def inflate(occupied, resolution, radius=0.30):
 class PlannerNode(Node):
     def __init__(self):
         super().__init__('hw02_planner')
-
-        self.declare_parameter('use_sim_time', True)
+        self.set_parameters([rclpy.Parameter('use_sim_time', rclpy.Parameter.Type.BOOL, True)])
 
         self.map = None
         self.configSpace = None
@@ -55,10 +58,23 @@ class PlannerNode(Node):
         # PRM
         self.N = 200
         self.R = 1.0
-        self.seed = 0
+        self.seed = self.declare_parameter('seed', 0).value
         self.points = None
         self.graph = None
         self.path = None
+
+
+        # Robot execution
+        self.robot = RobotClient(self)
+        self.future = None
+        self.waypoint = 0
+        self.status = None
+
+        # Robot feedback
+        self.collision = False
+        self.pose_time = 0.0
+        self.contact_time = 0.0
+        self.deadline = time.monotonic() + 30.0
 
 
         qos = QoSProfile(
@@ -76,6 +92,9 @@ class PlannerNode(Node):
 
         self.create_subscription(PoseStamped, '/hw02/robot_pose', self.on_robot_pose, 10)
 
+        self.create_subscription(Bool, '/hw02/collision', self.on_collision, 10)
+
+
         self.cspace_publisher = self.create_publisher(OccupancyGrid, '/hw02/cspace', qos)
 
         self.roadmap_publisher = self.create_publisher(MarkerArray, '/hw02/roadmap', qos)
@@ -88,12 +107,12 @@ class PlannerNode(Node):
         self.get_logger().info('Planner initialized')
 
     def publish_status(self, status):
+        self.status = status
         msg = String()
         msg.data = status
         self.status_publisher.publish(msg)
         self.get_logger().info(f'Status published: {status}')
 
-    
     def publish_path(self):
         if self.path is None:
             self.get_logger().warn('No path to publish')
@@ -114,6 +133,19 @@ class PlannerNode(Node):
 
         self.path_publisher.publish(path_msg)
         self.get_logger().info('Path published')
+
+    def on_collision(self, msg):
+        #The |= operator performs a Boolean OR
+        self.collision |= msg.data
+        self.contact_time = time.monotonic()
+
+    def movement_ready(self):
+        now = time.monotonic()
+
+        return (self.robot.ready()
+            and self.robot_pose is not None
+            and now - self.pose_time < 1.0
+            and now - self.contact_time < 1.0)
 
     def publish_roadmap(self):
 
@@ -153,9 +185,6 @@ class PlannerNode(Node):
 
         self.roadmap_publisher.publish(MarkerArray(markers=[nodes, edges]))
   
-    
-    
-    
     def on_map(self, msg):
         if self.map_received: #map is static
             return
@@ -209,36 +238,45 @@ class PlannerNode(Node):
         if self.robot_pose is None:
             self.get_logger().info('PASS: robot pose received')
         self.robot_pose = msg
+        self.pose_time = time.monotonic()
         self.check_readiness()
 
     def check_readiness(self):
-        if not self.ready and all(
-            msg is not None for msg in (self.map, self.start, self.goal, self.robot_pose, self.configSpace)):
+        if self.status is not None or self.collision:
+            return
+
+        if (not self.ready 
+        ) and all(msg is not None for msg in (self.map, self.start, self.goal, self.robot_pose, self.configSpace)
+        ) and self.movement_ready():
             self.ready = True
             self.get_logger().info('PASS: planner ready')
-
             self.planning()
 
     def planning(self):
         self.publish_status('planning')
-
+        t0 = time.monotonic()
         attempts = 0
+
         while self.path is None and attempts < 3:
             self.generate_prm()
             attempts += 1
             if self.path is None and attempts < 3:
                 self.N *= 2
-        
+
+        self.get_logger().info(f'Planning time: {time.monotonic() - t0:.3f} s')
+        self.get_logger().info(f'Planning attempts: {attempts}')
+
         if self.points is not None and self.graph is not None:
             self.publish_roadmap()
-        
+
         if self.path is None:
             self.publish_status('no_path_found')
             self.get_logger().error('Failed to generate a valid path after 3 attempts')
+
         else:
             self.publish_path()
+            self.deadline = time.monotonic() + 30.0
             self.publish_status('path_found')
-
 
     def generate_prm(self):
         start = (self.start.pose.position.x, self.start.pose.position.y)
@@ -255,6 +293,10 @@ class PlannerNode(Node):
 
         self.get_logger().info('PASS: PRM generated')
 
+        self.get_logger().info(f'N: {self.N}, R: {self.R}, Seed: {self.seed}')
+        self.get_logger().info(f'Nodes: {len(self.points)}')
+        self.get_logger().info(f'Edges: {sum(len(v) for v in self.graph.values()) // 2}')
+
         path = a_star(self.points, self.graph, 0, 1)
     
         if path is None:
@@ -264,16 +306,112 @@ class PlannerNode(Node):
         self.path = [self.points[i] for i in path]
         self.get_logger().info(f'Path reconstructed successfully: {self.path}')
 
+        path_length = sum(self.graph[i][j] for i, j in zip(path, path[1:]))
+        self.get_logger().info(f'Path length: {path_length:.3f} m')
+
+    def fail(self, message):
+        self.robot.cancel()
+        self.get_logger().error(message)
+        self.publish_status('failed')
+
+    def execute_path(self):
+        # Check if the current movement has finished
+        if self.future is not None:
+            if not self.future.done():
+                return
+            try:
+                result = self.future.result()
+            except Exception as error:
+                self.fail(str(error))
+                return
+            if not result.success:
+                self.fail(result.message)
+                return
+
+            # Current waypoint reached successfully
+            self.future = None
+            self.waypoint += 1
+            self.deadline = time.monotonic() + 30.0
+
+        # Check robot readiness
+        if not self.movement_ready():
+            if time.monotonic() >= self.deadline:
+                self.fail('Lost robot feedback or movement helper')
+            return
+
+        # Check if we finished all waypoints
+        if self.waypoint == len(self.path):
+            pos = self.robot_pose.pose.position
+            distance = math.dist((pos.x, pos.y), self.path[-1])
+            if distance <= 0.10:
+                self.publish_status('completed')
+            else:
+                self.fail('Robot did not reach the goal')
+            return
+
+        # Move to the next waypoint
+        x, y = self.path[self.waypoint]
+        self.get_logger().info(f'Executing waypoint {self.waypoint + 1}/{len(self.path)}')
+        self.future = self.robot.go_to(x, y)
+
+    def update(self):
+        if self.status in ('completed', 'failed', 'no_path_found'):
+            return
+        if self.collision:
+            self.fail('Collision detected')
+            return
+
+        if self.status is None:
+            self.check_readiness()
+            if self.status is None and time.monotonic() >= self.deadline:
+                self.fail('Planner inputs not ready')
+            return
+
+        # Prepare for execution
+        if self.status == 'path_found':
+            if not self.movement_ready():
+                if time.monotonic() >= self.deadline:
+                    self.fail('Movement helper not ready')
+                return
+
+
+        #ido review it again - is robot actually above the point and in need of update or not 
+            pos = self.robot_pose.pose.position
+            actual = (pos.x, pos.y)
+            start = self.path[0]
+
+            if math.dist(actual, start) > 0.10 or not is_edge_free(
+                *actual, *start, self.configSpace, self.map.info
+            ):
+                self.fail('Robot is not safely at the supplied start')
+                return
+            
+            self.publish_status('executing')
+
+        if self.status == 'executing':
+            self.execute_path()
 
 
 def main(args=None):
-    rclpy.init(args=args)
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
     node = PlannerNode()
     try:
-        rclpy.spin(node)
+        while rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=0.05)
+            node.update()
     except KeyboardInterrupt:
         pass
     finally:
+        node.robot.cancel()
+        deadline = time.monotonic() + 2.0
+        while (
+            rclpy.ok()
+            and node.future is not None
+            and not node.future.done()
+            and time.monotonic() < deadline
+        ):
+            rclpy.spin_once(node, timeout_sec=0.05)
+
         node.destroy_node()
         rclpy.try_shutdown()
 
