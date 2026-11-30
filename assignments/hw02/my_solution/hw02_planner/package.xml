@@ -4,6 +4,8 @@
   <name>hw02_planner</name>
   <version>0.0.0</version>
   <description>PRM and A* motion planning for HW02.</description>
+  <maintainer email="idk@idk.com">HW02 Team</maintainer>
+  <license>srsly?</license>
 
   <depend>rclpy</depend>
   <depend>nav_msgs</depend>
