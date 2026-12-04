@@ -258,21 +258,24 @@ class PlannerNode(Node):
         t0 = time.monotonic()
         attempts = 0
 
-        while self.path is None and attempts < 3:
+        while self.path is None and attempts < 5:
             self.generate_prm()
             attempts += 1
-            if self.path is None and attempts < 3:
+            if self.path is None and attempts < 5:
                 self.N *= 2
 
         self.get_logger().info(f'Planning time: {time.monotonic() - t0:.3f} s')
         self.get_logger().info(f'Planning attempts: {attempts}')
+
+        if self.status == 'failed':
+            return
 
         if self.points is not None and self.graph is not None:
             self.publish_roadmap()
 
         if self.path is None:
             self.publish_status('no_path_found')
-            self.get_logger().error('Failed to generate a valid path after 3 attempts')
+            self.get_logger().error('Failed to generate a valid path after 5 attempts')
 
         else:
             self.publish_path()
@@ -290,6 +293,7 @@ class PlannerNode(Node):
 
         except ValueError as error:
             self.get_logger().error(str(error))
+            self.publish_status('failed')
             return
 
         self.get_logger().info('PASS: PRM generated')
@@ -319,6 +323,8 @@ class PlannerNode(Node):
         # Check if the current movement has finished
         if self.future is not None:
             if not self.future.done():
+                if time.monotonic() >= self.deadline:
+                    self.fail('Waypoint motion timed out')
                 return
             try:
                 result = self.future.result()
@@ -356,14 +362,27 @@ class PlannerNode(Node):
         self.future = self.robot.go_to(x, y)
 
     def update(self):
-        if self.status in ('completed', 'failed', 'no_path_found'):
-            return
+        if self.status == 'completed':
+            raise KeyboardInterrupt
+
+        if self.status in ('failed', 'no_path_found'):
+            raise KeyboardInterrupt
+        
         if self.collision:
             self.fail('Collision detected')
             return
 
+        if self.status == 'executing':
+            now = time.monotonic()
+            if (now - self.pose_time >= 1.0
+                or now - self.contact_time >= 1.0):
+                self.fail('Lost robot pose or collision feedback')
+                return
+
         if self.status is None:
             self.check_readiness()
+            if time.monotonic() >= self.deadline:
+                self.fail('Planner input not received')
             return
 
         # Prepare for execution
