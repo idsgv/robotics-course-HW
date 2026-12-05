@@ -55,6 +55,7 @@ class PlannerNode(Node):
         self.robot_pose = None
         self.ready = False
         self.map_received = False
+        self.no_path_since = None
 
         # PRM
         self.N = 200
@@ -362,11 +363,18 @@ class PlannerNode(Node):
         self.future = self.robot.go_to(x, y)
 
     def update(self):
-        if self.status == 'completed':
+        if self.status in ('completed', 'failed'):
             raise KeyboardInterrupt
 
-        if self.status in ('failed', 'no_path_found'):
-            raise KeyboardInterrupt
+        if self.status == 'no_path_found':
+            now = self.get_clock().now().nanoseconds
+            if self.no_path_since is None:
+                self.no_path_since = now
+                return
+            elapsed = now - self.no_path_since
+            if elapsed >= 3_000_000_000:
+                raise KeyboardInterrupt
+            return
         
         if self.collision:
             self.fail('Collision detected')
