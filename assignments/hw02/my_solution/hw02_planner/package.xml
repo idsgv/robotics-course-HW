@@ -5,7 +5,7 @@
   <version>0.0.0</version>
   <description>PRM and A* motion planning for HW02.</description>
   <maintainer email="idk@idk.com">HW02 Team</maintainer>
-  <license>srsly?</license>
+  <license>MIT</license>
 
   <depend>rclpy</depend>
   <depend>nav_msgs</depend>
@@ -14,6 +14,7 @@
   <depend>std_msgs</depend>
   <depend>hw02_sim</depend>
   <depend>hw02_interfaces</depend>
+  <depend>ros_gz_interfaces</depend>
   
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-scipy</exec_depend>

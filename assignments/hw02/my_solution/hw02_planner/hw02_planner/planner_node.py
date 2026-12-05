@@ -23,7 +23,6 @@ from std_msgs.msg import String, Bool
 from .collisions import is_edge_free
 
 
-#Ido needs to go through this later on again
 def inflate(occupied, resolution, radius=0.30):
 
     # Maximum number of neighboring cells to examine
@@ -35,8 +34,6 @@ def inflate(occupied, resolution, radius=0.30):
     # Minimum distances between grid-cell areas
     dx = np.maximum(np.abs(x) - 1, 0) * resolution
     dy = np.maximum(np.abs(y) - 1, 0) * resolution
-
-    # Which neighboring cells should become blocked?
     footprint = np.hypot(dx, dy) <= radius + 1e-9
 
     # Inflate the occupied cells
@@ -194,7 +191,6 @@ class PlannerNode(Node):
         height = msg.info.height
         resolution = msg.info.resolution
 
-        #error handling:
         if width <= 0 or height <= 0 or not np.isfinite(resolution) or resolution <= 0:
             self.get_logger().error("Invalid map data received, map rejected.")
             return
@@ -401,7 +397,6 @@ class PlannerNode(Node):
                 return
 
 
-        #ido review it again - is robot actually above the point and in need of update or not 
             pos = self.robot_pose.pose.position
             actual = (pos.x, pos.y)
             start = self.path[0]

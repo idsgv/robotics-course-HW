@@ -10,7 +10,7 @@ def world_to_grid(x, y, mapInfo):
 
     return row, col
 
-#is (x, y) collision-free in cspace?
+#checks if (x, y) is collision-free in cspace
 def isFree (x, y, cspace, mapInfo):
     if not math.isfinite(x) or not math.isfinite(y):
         return False
@@ -28,7 +28,7 @@ def isFree (x, y, cspace, mapInfo):
 
 def is_edge_free(x1, y1, x2, y2, cspace, mapInfo):
 
-    # Check both endpoints
+    # Check endpoints
     if not isFree(x1, y1, cspace, mapInfo): return False
     if not isFree(x2, y2, cspace, mapInfo): return False
 
@@ -55,7 +55,6 @@ def is_edge_free(x1, y1, x2, y2, cspace, mapInfo):
         if t_min > t_max:
             continue
 
-        # Calculate the corresponding y coordinates
         ya = gy1 + t_min * (gy2 - gy1)
         yb = gy1 + t_max * (gy2 - gy1)
 
@@ -63,7 +62,6 @@ def is_edge_free(x1, y1, x2, y2, cspace, mapInfo):
         row_min = max(0, math.floor(min(ya, yb) - 1e-9))
         row_max = min(mapInfo.height - 1,math.floor(max(ya, yb) + 1e-9))
 
-        # Check every touched cell
         for row in range(row_min, row_max + 1):
             if cspace[row, col] != 0: return False
 

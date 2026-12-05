@@ -15,11 +15,8 @@ def a_star(points, graph, start=0, goal=1):
 
     while heap:
         _, road_cost, point = heapq.heappop(heap)
-
-        # Ignore outdated queue entries
         if road_cost > g_cost[point]:
             continue
-
         # Goal reached: reconstruct the path
         if point == goal:
             path = [point]
