@@ -1,7 +1,5 @@
 """Collect complete episodes from Swimmer-v5."""
 
-import torch
-
 
 def collect_episode(env, policy, reset_seed, generator):
     observations = []

@@ -15,6 +15,8 @@ from nn_policy import StochasticPolicy
 from trajectory import collect_episode
 from returns import reward_to_go
 
+from evaluation import evaluate_policy
+
 
 def reinforce_loss(episodes):
     """Average the summed policy-gradient losses over 10 episodes."""
@@ -32,6 +34,8 @@ def reinforce_loss(episodes):
 
 def train(seed, num_updates=50):
     #reproducible initialization.
+    if num_updates <= 0:
+        raise ValueError("num_updates must be positive")
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -44,13 +48,16 @@ def train(seed, num_updates=50):
     action_generator = torch.Generator().manual_seed(seed)
 
     #keep pilot experiments separate from required runs.
-    suffix = "" if num_updates == 50 else "_pilot"
+    suffix = "" if num_updates == 50 else f"_pilot_{num_updates}"
     name = f"reinforce_seed{seed}{suffix}"
 
     log_dir = Path("assignments/hw04/my_solution/logs")
     checkpoint_dir = Path("build/hw04")
     log_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
+
+    # Evaluate the initial, untrained policy.
+    evaluate_policy(policy, seed, name, "initial")
 
     env = gym.make("Swimmer-v5")
     total_steps = 0
@@ -100,7 +107,7 @@ def train(seed, num_updates=50):
 
                 optimizer.zero_grad()
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(policy.parameters(), 10.0)
+                torch.nn.utils.clip_grad_norm_(policy.parameters(), 10.0, error_if_nonfinite=True)
                 optimizer.step()
 
                 print(
@@ -112,6 +119,12 @@ def train(seed, num_updates=50):
 
     finally:
         env.close()
+
+    training_time = time.perf_counter() - start_time
+    print(f"Training time: {training_time:.2f}s")
+
+    # Evaluate the policy after its final training update.
+    evaluate_policy(policy, seed, name, "final")
 
     # Save the policy after its final update.
     torch.save(

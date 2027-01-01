@@ -10,7 +10,7 @@ def reward_to_go(rewards):
 
     # Work backward from the episode's final reward.
     for reward in reversed(rewards):
-        total += reward
+        total = total + float(reward)
         returns.append(total)
 
     # Restore the original chronological order.
