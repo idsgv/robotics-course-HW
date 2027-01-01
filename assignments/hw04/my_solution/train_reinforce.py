@@ -123,14 +123,16 @@ def train(seed, num_updates=50):
     training_time = time.perf_counter() - start_time
     print(f"Training time: {training_time:.2f}s")
 
-    # Evaluate the policy after its final training update.
-    evaluate_policy(policy, seed, name, "final")
-
     # Save the policy after its final update.
     torch.save(
         policy.state_dict(),
         checkpoint_dir / f"{name}.pt",
     )
+    
+    # Evaluate the policy after its final training update.
+    evaluate_policy(policy, seed, name, "final")
+
+    
 
     print(f"Training complete: {total_steps} environment steps")
 

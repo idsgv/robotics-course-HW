@@ -14,8 +14,8 @@ from trajectory import collect_episode
 def evaluate_policy(policy, seed, name, stage):
     env = gym.make("Swimmer-v5")
 
-    #Separate from training; same evaluation randomness across methods.
-    generator = torch.Generator().manual_seed(seed)
+    # Separate from training; same evaluation randomness across methods.
+    generator = torch.Generator().manual_seed(seed + 40000)
 
     was_training = policy.training
     policy.eval()
@@ -63,5 +63,19 @@ def evaluate_policy(policy, seed, name, stage):
         f"Sample std: {std_return:.3f} | "
         f"Time: {elapsed:.2f}s"
     )
+
+    # Save evaluation statistics for the final report.
+    summary_path = log_dir / f"{name}_{stage}_summary.csv"
+
+    with summary_path.open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow([
+            "seed", "stage", "mean_return",
+            "sample_std", "evaluation_seconds"
+        ])
+        writer.writerow([
+            seed, stage, mean_return, std_return, elapsed
+        ])
+
 
     return mean_return, std_return, elapsed

@@ -44,7 +44,7 @@ def update_batch(episodes, policy, value_network,
 
     policy_optimizer.zero_grad()
     policy_loss.backward()
-    torch.nn.utils.clip_grad_norm_(policy.parameters(), 10.0)
+    torch.nn.utils.clip_grad_norm_(policy.parameters(), 10.0, error_if_nonfinite=True)
     policy_optimizer.step()
 
     # Twenty critic updates, fitting Monte Carlo returns with MSE.
@@ -54,7 +54,7 @@ def update_batch(episodes, policy, value_network,
 
         value_optimizer.zero_grad()
         value_loss.backward()
-        torch.nn.utils.clip_grad_norm_(value_network.parameters(), 10.0)
+        torch.nn.utils.clip_grad_norm_(value_network.parameters(), 10.0, error_if_nonfinite=True)
         value_optimizer.step()
 
     with torch.no_grad():
@@ -146,9 +146,6 @@ def train(seed, num_updates=50):
     training_time = time.perf_counter() - start_time
     print(f"Training time: {training_time:.2f}s")
 
-    # Evaluate the policy after its final training update.
-    evaluate_policy(policy, seed, name, "final")
-
     torch.save(
         policy.state_dict(), checkpoint_dir / f"{name}.pt"
     )
@@ -156,6 +153,8 @@ def train(seed, num_updates=50):
         value_network.state_dict(),
         checkpoint_dir / f"{name}_value.pt",
     )
+    # Evaluate the policy after its final training update.
+    evaluate_policy(policy, seed, name, "final")
 
     print(f"Training complete: {total_steps} environment steps")
 
