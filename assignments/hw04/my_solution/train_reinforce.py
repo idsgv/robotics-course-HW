@@ -122,6 +122,10 @@ def train(seed, num_updates=50):
 
     training_time = time.perf_counter() - start_time
     print(f"Training time: {training_time:.2f}s")
+    with (log_dir / f"{name}_runtime.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["seed", "training_steps", "policy_updates", "training_seconds",])
+        writer.writerow([seed, total_steps, num_updates, training_time,])
 
     # Save the policy after its final update.
     torch.save(
